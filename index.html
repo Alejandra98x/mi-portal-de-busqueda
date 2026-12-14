@@ -37,6 +37,9 @@ input.titulo{display:block;width:100%;font-weight:700;font-size:15px;color:var(-
 .tablero{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:12px;align-items:start}
 .columna{background:var(--rosa);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .columna input,.columna textarea,.columna select{width:100%}
+.aplic{display:flex;flex-direction:column;gap:3px;border-top:1px solid var(--line);padding:8px 0}
+details button{margin-top:6px}
+#es,#en{align-items:start}
 #roles .card,#respuestas .card{border-top:4px solid var(--rosa)}
 </style>
 </head>
@@ -147,7 +150,7 @@ input.titulo{display:block;width:100%;font-weight:700;font-size:15px;color:var(-
 <script>
 const PORTALES={
  es:[["Get on Board","https://www.getonbrd.com/"],["Torre","https://torre.ai/"],["WeRemoto","https://www.weremoto.com/"],["Workana","https://www.workana.com/"],["LinkedIn Jobs","https://www.linkedin.com/jobs/"]],
- en:[["Remote OK","https://remoteok.com/"],["We Work Remotely","https://weworkremotely.com/"],["Himalayas","https://himalayas.app/"],["Working Nomads","https://www.workingnomads.com/"],["Remotive","https://remotive.com/"],["FlexJobs","https://www.flexjobs.com/"],["Virtual Latinos","https://www.virtuallatinos.com/"],["Near","https://www.hirewithnear.com/"],["Revelo","https://www.revelo.com/"],["Howdy","https://www.howdy.com/"],["Turing","https://www.turing.com/"],["Arc","https://arc.dev/"]]
+ en:[["Remote OK","https://remoteok.com/"],["We Work Remotely","https://weworkremotely.com/"],["Himalayas","https://himalayas.app/"],["Working Nomads","https://www.workingnomads.com/"],["Virtual Latinos","https://www.virtuallatinos.com/"],["Near","https://www.hirewithnear.com/"],["Revelo","https://www.revelo.com/"],["Howdy","https://www.howdy.com/"],["Turing","https://www.turing.com/"],["Arc","https://arc.dev/"],["Simera","https://info.simera.io/app-register","Gratis para aplicar. Pide vivir en Latinoamérica, inglés C1 y cuenta bancaria en USD."]]
 };
 const ESTADOS=["Por crear cuenta","Cuenta creada","Perfil completo","Postulando"];
 const TIPOS={cv:"CV",carta:"Cover letter"};
@@ -207,10 +210,24 @@ function roleCard(r){
   say("");save();render()}},"Quitar rol");
  return h("div",{className:"card"},h("label",{className:"mut"},"✏️ Nombre del rol (editable)",titulo),block("cv"),block("carta"),h("div",{},quitar));
 }
-function portalCard([n,url]){
+const abiertos=new Set();
+function misAplicaciones(n){
+ const l=state.postulaciones.filter(p=>p.plataforma===n).sort((a,b)=>b.fecha.localeCompare(a.fecha));
+ const filas=l.map(p=>{
+  const sel=h("select",{onchange:e=>{p.fase=e.target.value;save();render()}},FASES.map(x=>h("option",{value:x},x)));sel.value=fase(p);sel.setAttribute("aria-label","Estado en "+n+": "+p.plaza);
+  return h("div",{className:"aplic"},h("strong",{},p.plaza),h("span",{className:"mut"},p.empresa+" · "+p.fecha),sel);
+ });
+ const agregar=h("button",{onclick:()=>{$("pPlat").value=n;$("nueva").scrollIntoView({block:"center"});$("pEmpresa").focus({preventScroll:true})}},"+ Apliqué aquí");
+ const d=h("details",{open:abiertos.has(n),ontoggle:e=>{e.target.open?abiertos.add(n):abiertos.delete(n)}},
+  h("summary",{},"Mis aplicaciones ("+l.length+")"),
+  l.length?h("p",{className:"mut"},FASES.map(f=>f+": "+l.filter(p=>fase(p)===f).length).join(" · ")):h("p",{className:"mut"},"Todavía no has registrado ninguna."),
+  filas,agregar);
+ return d;
+}
+function portalCard([n,url,nota]){
  const s=h("select",{onchange:e=>{state.estados[n]=e.target.value;save()}},ESTADOS.map(x=>h("option",{value:x},x)));
  s.value=state.estados[n]||ESTADOS[0];s.setAttribute("aria-label","Estado de "+n);
- return h("div",{className:"card"},h("h3",{},n),s,h("a",{href:url,target:"_blank",rel:"noopener"},"Abrir portal ↗"));
+ return h("div",{className:"card"},h("h3",{},n),nota?h("span",{className:"mut"},nota):null,s,h("a",{href:url,target:"_blank",rel:"noopener"},"Abrir portal ↗"),misAplicaciones(n));
 }
 const LISTA=[...PORTALES.es,...PORTALES.en];
 const PLATAFORMAS=[...LISTA.map(x=>x[0]),"Sitio de la empresa","Otro"];
@@ -228,7 +245,7 @@ const pendiente=p=>!cerrada(p)&&p.seg&&p.seg<=hoy();
 function appCard(p){
  const campo=(clave,etiqueta)=>{const i=h("input",{className:"titulo",value:p[clave]||"",onchange:()=>{const v=i.value.trim();if(!v){i.value=p[clave];return}p[clave]=v;save()}});i.setAttribute("aria-label",etiqueta);return h("label",{className:"mut"},etiqueta,i)};
  const sel=h("select",{onchange:e=>{p.fase=e.target.value;save();render()}},FASES.map(x=>h("option",{value:x},x)));sel.value=fase(p);sel.setAttribute("aria-label","Estado de "+p.plaza);
- const plat=h("select",{onchange:e=>{p.plataforma=e.target.value;save();render()}},opcionesPlataforma());plat.value=p.plataforma||"";plat.setAttribute("aria-label","Plataforma de "+p.plaza);
+ const plat=h("select",{onchange:e=>{p.plataforma=e.target.value;save();render()}},opcionesPlataforma());if(p.plataforma&&!PLATAFORMAS.includes(p.plataforma))plat.append(h("option",{value:p.plataforma},p.plataforma));plat.value=p.plataforma||"";plat.setAttribute("aria-label","Plataforma de "+p.plaza);
  const d=h("input",{type:"date",value:p.seg||"",onchange:e=>{p.seg=e.target.value;save();render()}});
  const desc=h("textarea",{value:p.desc||"",rows:7,oninput:()=>{p.desc=desc.value;save()}});desc.setAttribute("aria-label","Job description de "+p.plaza);
  const copiar=h("button",{onclick:e=>navigator.clipboard.writeText(desc.value).then(()=>{e.target.textContent="Copiado";setTimeout(()=>e.target.textContent="Copiar job description",1500)}).catch(fail)},"Copiar job description");
