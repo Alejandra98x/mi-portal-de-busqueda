@@ -33,6 +33,7 @@ header nav a[aria-current=page]{background:var(--malva);color:var(--accink)}
 .cta{display:inline-block;background:var(--pollito);color:var(--ink);font-weight:700;padding:11px 22px;border-radius:99px;text-decoration:none}
 video{width:100%;aspect-ratio:16/9;background:var(--rosa);border-radius:8px}
 .aviso{background:var(--pollito)}
+input.titulo{display:block;width:100%;font-weight:700;font-size:15px;color:var(--ink)}
 #roles .card,#respuestas .card{border-top:4px solid var(--rosa)}
 </style>
 </head>
@@ -185,7 +186,14 @@ function roleCard(r){
     h("button",{className:"bad",onclick:async()=>{if(!confirm("¿Borrar "+f.name+"?"))return;try{files=files.filter(x=>x.id!==f.id);await guardar();check(await docs().remove([f.path]))}catch(e){fail(e)}render()}},"Borrar"))),
    h("div",{},input));
  };
- return h("div",{className:"card"},h("h3",{},r.nombre),block("cv"),block("carta"));
+ const titulo=h("input",{className:"titulo",value:r.nombre,maxLength:60,title:"Haz clic para cambiar el nombre",onchange:e=>{const n=e.target.value.trim();if(!n){e.target.value=r.nombre;return}r.nombre=n;save();render()}});
+ titulo.setAttribute("aria-label","Nombre del rol "+r.nombre);
+ const quitar=h("button",{className:"bad",onclick:()=>{
+  if(files.some(f=>f.rol===r.id))return say("Primero borra los archivos de «"+r.nombre+"» para quitar ese rol.");
+  if(!confirm("¿Quitar el rol «"+r.nombre+"»? También se borran sus respuestas guardadas."))return;
+  state.roles=state.roles.filter(x=>x!==r);for(const k of Object.keys(state.respuestas))if(k.startsWith(r.id+"|"))delete state.respuestas[k];
+  say("");save();render()}},"Quitar rol");
+ return h("div",{className:"card"},h("label",{className:"mut"},"✏️ Nombre del rol (editable)",titulo),block("cv"),block("carta"),h("div",{},quitar));
 }
 function portalCard([n,url]){
  const s=h("select",{onchange:e=>{state.estados[n]=e.target.value;save()}},ESTADOS.map(x=>h("option",{value:x},x)));
