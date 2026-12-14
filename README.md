@@ -17,24 +17,10 @@ Crea una carpeta `videos` en el repositorio y sube `bienvenida.mp4`, `cv.mp4` y 
 
 ## Cómo se guardan los datos
 
-Todo queda en el navegador de cada persona (IndexedDB). No se envía a GitHub ni a ningún servidor. No hay cuentas ni contraseñas: quien use el mismo navegador ve los mismos datos. Si se borran los datos del navegador se pierde todo, así que usa **Descargar respaldo**.
+En Supabase (tabla `datos` y bucket privado `documentos`, ver `supabase.sql`). Cada usuario solo puede leer y cambiar lo suyo. Quien administra el proyecto de Supabase puede ver todo. Límite de la página: 10 MB por archivo.
 
-Límite: 10 MB por archivo (PDF o Word).
+El acceso es por invitación: desactiva los registros nuevos en Authentication y crea cada usuario en Authentication > Users > Add user.
 
-## Fase 2: cada usuario con su propia información (pendiente)
+## Pendiente: vacantes diarias por perfil
 
-GitHub Pages solo sirve archivos; no puede controlar quién ve qué. Opción propuesta: Supabase.
-
-- Inicio de sesión con Supabase Auth.
-- Tablas de perfil, roles y estados con Row Level Security (`auth.uid() = user_id`).
-- CVs y cover letters en un bucket privado de Supabase Storage, con una carpeta por usuario.
-- Antes de usar datos reales, probar con dos cuentas que ninguna pueda leer lo de la otra.
-
-`supabase.sql` ya contiene la tabla, el bucket y las reglas. **La página todavía no usa Supabase**: falta crear el proyecto, ejecutar ese archivo en el SQL Editor y conectar el inicio de sesión y el guardado en `index.html`. Para esa conexión harán falta la URL del proyecto y la clave pública (anon / publishable). La clave secreta (service_role) nunca debe ir en la página ni en el repositorio.
-
-## Fase 3: vacantes diarias por perfil (pendiente)
-
-- Una tarea programada (GitHub Actions o una función programada de Supabase) consulta las fuentes una vez al día.
-- Filtra por los roles e idioma de cada perfil y guarda las coincidencias.
-- Fuentes con API o feed público: Himalayas, Remote OK, Remotive, We Work Remotely. Revisar los términos de cada una antes de usarla: piden citar la fuente y enlazar la oferta original, y algunas limitan cómo redistribuir las vacantes.
-- Para LinkedIn, FlexJobs y los demás portales, mientras no se confirme una vía permitida, usar sus propias alertas por correo.
+Una tarea programada consultaría una vez al día las fuentes que lo permitan, filtrando por rol e idioma. Hay que revisar los términos de cada fuente antes de usarla.

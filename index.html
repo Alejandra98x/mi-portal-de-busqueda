@@ -62,8 +62,27 @@ video{width:100%;aspect-ratio:16/9;background:var(--rosa);border-radius:8px}
   </div>
 </section>
 <section id="herramienta" hidden>
+<div id="acceso" class="card" style="max-width:380px;margin:20px auto">
+  <h2 style="margin:0">Inicia sesión</h2>
+  <form id="login" style="display:grid;gap:8px">
+    <label>Correo<br><input id="correo" type="email" autocomplete="username" required style="width:100%"></label>
+    <label>Contraseña<br><input id="clave" type="password" autocomplete="current-password" required style="width:100%"></label>
+    <button class="pri">Entrar</button>
+  </form>
+  <span class="mut">El acceso es por invitación. Si no tienes cuenta o olvidaste tu contraseña, escribe a Vialtria.</span>
+  <div id="loginMsg" role="status" style="color:var(--bad)"></div>
+</div>
+<div id="app" hidden>
+<div class="row" style="justify-content:flex-end;margin-top:10px">
+  <span class="mut" id="quien"></span><span class="mut" id="guardado" role="status"></span>
+  <button id="cambiar">Cambiar contraseña</button><button id="salir">Cerrar sesión</button>
+</div>
+<form id="nuevaClave" class="row" hidden style="justify-content:flex-end;margin-top:8px">
+  <input id="clave2" type="password" minlength="8" autocomplete="new-password" placeholder="Nueva contraseña (mín. 8)" aria-label="Nueva contraseña" required>
+  <button class="pri">Guardar contraseña</button>
+</form>
 <h1 id="titulo">Mi búsqueda</h1>
-<p class="mut">Tus datos y archivos se guardan solo en este navegador. Descarga un respaldo con frecuencia.</p>
+<p class="mut">Tu información se guarda en tu cuenta privada. Otros postulantes no pueden verla; el equipo administrador de Vialtria sí puede acceder a ella.</p>
 <div class="row">
   <label for="nombre">Nombre del candidato</label>
   <input id="nombre" placeholder="Ej. María López" autocomplete="name">
@@ -107,8 +126,10 @@ video{width:100%;aspect-ratio:16/9;background:var(--rosa);border-radius:8px}
   <button id="respaldo">Descargar respaldo</button>
   <label>Restaurar respaldo <input type="file" id="restaurar" accept=".json"></label>
 </div>
+</div>
 </section>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 const PORTALES={
@@ -125,20 +146,33 @@ const say=t=>{$("msg").textContent=t||""};
 const fail=e=>say("No se pudo completar: "+(e&&e.message||e));
 function h(tag,props,...kids){const e=document.createElement(tag);Object.assign(e,props||{});e.append(...kids.flat().filter(k=>k!=null));return e}
 const base=()=>({nombre:"",estados:{},postulaciones:[],respuestas:{},roles:["Asistente virtual","Atención al cliente","Marketing","Ventas"].map((n,i)=>({id:"r"+i,nombre:n}))});
-let idb,state=base(),files=[];
+const SB_URL="https://odcargmufqhisdfxjggh.supabase.co",SB_KEY="sb_publishable_Sgbp2dSQorloge4R_FDaKA_VGVENz67"; // clave pública
+let sb,uid="",state=base(),files=[],timer=null,cola=Promise.resolve(),pendientes=0;
 
-const open=()=>new Promise((ok,no)=>{const r=indexedDB.open("trabajo-remoto",1);r.onupgradeneeded=()=>{r.result.createObjectStore("state");r.result.createObjectStore("files",{keyPath:"id"})};r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
-const req=(store,mode,fn)=>new Promise((ok,no)=>{const t=idb.transaction(store,mode),r=fn(t.objectStore(store));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)});
-const save=()=>req("state","readwrite",s=>s.put(state,"main")).catch(fail);
-
+const check=r=>{if(r.error)throw r.error;return r.data};
+const docs=()=>sb.storage.from("documentos");
+// Guarda en orden, una escritura a la vez.
+function guardar(){
+ clearTimeout(timer);timer=null;pendientes++;
+ const copia={...structuredClone(state),archivos:structuredClone(files)};
+ cola=cola.catch(()=>{}).then(async()=>check(await sb.from("datos").upsert({user_id:uid,estado:copia,actualizado:new Date().toISOString()})))
+  .then(()=>{if(!--pendientes&&!timer)$("guardado").textContent="Guardado ✓"},e=>{pendientes--;$("guardado").textContent="Sin guardar";say("No se pudo guardar. Revisa tu conexión y vuelve a intentarlo.");throw e});
+ return cola;
+}
+function save(){$("guardado").textContent="Guardando…";clearTimeout(timer);timer=setTimeout(()=>guardar().catch(()=>{}),600)}
+const bajar=async f=>check(await docs().download(f.path));
 function download(blob,name){const a=h("a",{href:URL.createObjectURL(blob),download:name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 const slug=()=>state.nombre.replace(/[^\p{L}\p{N} _-]/gu,"").trim()||"candidato";
 
 async function subir(rol,tipo,file){
  if(!file)return;
  if(file.size>10*1024*1024)throw new Error("El archivo supera 10 MB.");
- const item={id:crypto.randomUUID(),rol,tipo,name:file.name,fecha:new Date().toISOString().slice(0,10),blob:file};
- await req("files","readwrite",s=>s.put(item));files.push(item);render();
+ const id=crypto.randomUUID(),item={id,rol,tipo,name:file.name,fecha:hoy(),path:uid+"/"+id};
+ say("");$("guardado").textContent="Subiendo…";
+ check(await docs().upload(item.path,file));
+ files.push(item);
+ try{await guardar()}catch(e){files=files.filter(x=>x!==item);await docs().remove([item.path]);throw e}
+ render();
 }
 function roleCard(r){
  const block=tipo=>{
@@ -146,8 +180,8 @@ function roleCard(r){
   input.setAttribute("aria-label",TIPOS[tipo]+" para "+r.nombre);
   return h("div",{},h("strong",{},TIPOS[tipo]),
    files.filter(f=>f.rol===r.id&&f.tipo===tipo).map(f=>h("div",{className:"row"},h("span",{},f.name+" ("+f.fecha+")"),
-    h("button",{onclick:()=>download(f.blob,f.name)},"Descargar"),
-    h("button",{className:"bad",onclick:async()=>{if(!confirm("¿Borrar "+f.name+"?"))return;await req("files","readwrite",s=>s.delete(f.id));files=files.filter(x=>x.id!==f.id);render()}},"Borrar"))),
+    h("button",{onclick:()=>bajar(f).then(b=>download(b,f.name)).catch(fail)},"Descargar"),
+    h("button",{className:"bad",onclick:async()=>{if(!confirm("¿Borrar "+f.name+"?"))return;try{files=files.filter(x=>x.id!==f.id);await guardar();check(await docs().remove([f.path]))}catch(e){fail(e)}render()}},"Borrar"))),
    h("div",{},input));
  };
  return h("div",{className:"card"},h("h3",{},r.nombre),block("cv"),block("carta"));
@@ -215,8 +249,10 @@ $("excel").onclick=()=>{
  XLSX.writeFile(wb,slug()+" - trabajo remoto.xlsx");
 };
 $("respaldo").onclick=async()=>{
- const list=await Promise.all(files.map(async({blob,...f})=>({...f,data:await toData(blob)})));
- download(new Blob([JSON.stringify({state,files:list})],{type:"application/json"}),slug()+" - respaldo.json");
+ try{
+  const list=await Promise.all(files.map(async f=>({...f,data:await toData(await bajar(f))})));
+  download(new Blob([JSON.stringify({state,files:list})],{type:"application/json"}),slug()+" - respaldo.json");
+ }catch(e){fail(e)}
 };
 $("restaurar").onchange=async e=>{
  try{
@@ -224,9 +260,15 @@ $("restaurar").onchange=async e=>{
   const d=JSON.parse(await file.text());
   if(!d.state||!Array.isArray(d.state.roles)||!Array.isArray(d.files))throw new Error("No es un respaldo válido.");
   if(!confirm("Esto reemplaza los datos actuales. ¿Continuar?"))return;
-  const list=await Promise.all(d.files.map(async({data,...f})=>{if(!String(data).startsWith("data:"))throw new Error("Respaldo dañado.");return{...f,blob:await(await fetch(data)).blob()}}));
-  await req("files","readwrite",s=>{const r=s.clear();list.forEach(f=>s.put(f));return r});
-  state={...base(),...d.state};files=list;await save();render();say("Respaldo restaurado.");
+  const antes=files.map(f=>f.path),nuevos=[];
+  for(const{data,...f}of d.files){
+   if(!String(data).startsWith("data:"))throw new Error("Respaldo dañado.");
+   const id=crypto.randomUUID(),item={...f,id,path:uid+"/"+id};
+   check(await docs().upload(item.path,await(await fetch(data)).blob()));nuevos.push(item);
+  }
+  const{archivos,...resto}=d.state;state={...base(),...resto};files=nuevos;await guardar();
+  if(antes.length)await docs().remove(antes);
+  render();say("Respaldo restaurado.");
  }catch(err){fail(err)}finally{e.target.value=""}
 };
 function ruta(){
@@ -237,12 +279,39 @@ function ruta(){
  scrollTo(0,0);
 }
 addEventListener("hashchange",ruta);ruta();
+async function entrar(user){
+ const fila=check(await sb.from("datos").select("estado").maybeSingle()); // si falla, no se guarda nada
+ uid=user.id;
+ const{archivos,...resto}=fila?.estado||{};
+ state={...base(),...resto};files=archivos||[];
+ $("quien").textContent=user.email;$("acceso").hidden=true;$("app").hidden=false;render();
+}
+$("login").onsubmit=async e=>{
+ e.preventDefault();$("loginMsg").textContent="";
+ try{
+  const r=await sb.auth.signInWithPassword({email:$("correo").value.trim(),password:$("clave").value});
+  if(r.error){$("loginMsg").textContent="Correo o contraseña incorrectos.";return}
+  $("clave").value="";await entrar(r.data.user);
+ }catch(err){$("loginMsg").textContent="No se pudo conectar. Inténtalo de nuevo."}
+};
+$("cambiar").onclick=()=>{$("nuevaClave").hidden=!$("nuevaClave").hidden};
+$("nuevaClave").onsubmit=async e=>{
+ e.preventDefault();
+ try{check(await sb.auth.updateUser({password:$("clave2").value}));e.target.reset();e.target.hidden=true;$("guardado").textContent="Contraseña actualizada ✓"}catch(err){fail(err)}
+};
+$("salir").onclick=async()=>{
+ try{if(timer)await guardar();else await cola}catch(e){if(!confirm("Hay cambios sin guardar. ¿Cerrar sesión de todos modos?"))return}
+ await sb.auth.signOut({scope:"local"});location.reload();
+};
+addEventListener("beforeunload",e=>{if(timer||pendientes)e.preventDefault()});
 (async()=>{
- idb=await open();
- state={...base(),...await req("state","readonly",s=>s.get("main"))};
- files=await req("files","readonly",s=>s.getAll());
- render();
-})().catch(fail);
+ if(!window.supabase){$("loginMsg").textContent="No se pudo cargar el acceso. Revisa tu conexión y recarga.";return}
+ sb=window.supabase.createClient(SB_URL,SB_KEY);
+ const{data}=await sb.auth.getSession();
+ if(data.session)await entrar(data.session.user);
+ // Si la sesión se cierra o cambia en otra pestaña, se limpia esta.
+ sb.auth.onAuthStateChange((ev,ses)=>{if(uid&&(ev==="SIGNED_OUT"||(ses&&ses.user.id!==uid))){timer=null;pendientes=0;location.reload()}});
+})().catch(()=>{$("loginMsg").textContent="No se pudieron cargar tus datos. Recarga la página."});
 </script>
 </body>
 </html>
