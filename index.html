@@ -34,6 +34,9 @@ header nav a[aria-current=page]{background:var(--malva);color:var(--accink)}
 video{width:100%;aspect-ratio:16/9;background:var(--rosa);border-radius:8px}
 .aviso{background:var(--pollito)}
 input.titulo{display:block;width:100%;font-weight:700;font-size:15px;color:var(--ink)}
+.tablero{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:12px;align-items:start}
+.columna{background:var(--rosa);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.columna input,.columna textarea,.columna select{width:100%}
 #roles .card,#respuestas .card{border-top:4px solid var(--rosa)}
 </style>
 </head>
@@ -92,18 +95,26 @@ input.titulo{display:block;width:100%;font-weight:700;font-size:15px;color:var(-
 <div id="msg" role="status"></div>
 <p class="card aviso"><strong>Cuidado con las estafas:</strong> desconfía si te piden pagar para ser contratado, datos bancarios antes de una oferta o una entrevista solo por chat.</p>
 
-<h2>Seguimiento de postulaciones</h2>
+<h2>Buscar ofertas</h2>
+<div class="row">
+  <input id="bTexto" placeholder="Puesto o empresa" aria-label="Puesto o empresa a buscar">
+  <select id="bPortal" aria-label="Portal donde buscar"></select>
+  <a class="cta" id="bIr" target="_blank" rel="noopener" href="https://www.google.com/">Buscar ↗</a>
+</div>
+<h2>Roles a los que he aplicado</h2>
 <p class="mut" id="resumen"></p>
 <form class="row" id="nueva">
   <input id="pEmpresa" placeholder="Empresa" aria-label="Empresa" required>
   <input id="pPlaza" placeholder="Plaza" aria-label="Plaza" required>
+  <select id="pPlat" aria-label="Plataforma donde apliqué"></select>
   <input id="pLink" type="url" placeholder="Enlace de la oferta" aria-label="Enlace de la oferta">
   <label>Apliqué el <input id="pFecha" type="date" required></label>
   <select id="pCv" aria-label="CV enviado"></select>
   <label>Dar seguimiento el <input id="pSeg" type="date"></label>
+  <textarea id="pDesc" placeholder="Pega aquí el job description (opcional)" aria-label="Job description"></textarea>
   <button class="pri">+ Agregar postulación</button>
 </form>
-<div class="grid" id="postulaciones" style="margin-top:10px"></div>
+<div class="tablero" id="postulaciones"></div>
 
 <h2>Respuestas listas para copiar</h2>
 <div class="row"><select id="rRol" aria-label="Rol de las respuestas"></select><select id="rIdioma" aria-label="Idioma de las respuestas"><option>Español</option><option>Inglés</option></select></div>
@@ -140,7 +151,8 @@ const PORTALES={
 };
 const ESTADOS=["Por crear cuenta","Cuenta creada","Perfil completo","Postulando"];
 const TIPOS={cv:"CV",carta:"Cover letter"};
-const FASES=["Enviada","Entrevista","Oferta","Rechazada","Sin respuesta"];
+const FASES=["Aplicado","Rechazado","Sin respuesta","Descartado"];
+const fase=p=>FASES.includes(p.fase)?p.fase:p.fase==="Rechazada"?"Rechazado":"Aplicado";
 const PREGUNTAS={presentacion:"Presentación corta",experiencia:"Experiencia relevante",disponibilidad:"Disponibilidad y zona horaria",salario:"Expectativa salarial"};
 const hoy=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)};
 const $=id=>document.getElementById(id);
@@ -200,21 +212,40 @@ function portalCard([n,url]){
  s.value=state.estados[n]||ESTADOS[0];s.setAttribute("aria-label","Estado de "+n);
  return h("div",{className:"card"},h("h3",{},n),s,h("a",{href:url,target:"_blank",rel:"noopener"},"Abrir portal ↗"));
 }
-const cerrada=p=>p.fase==="Oferta"||p.fase==="Rechazada";
+const LISTA=[...PORTALES.es,...PORTALES.en];
+const PLATAFORMAS=[...LISTA.map(x=>x[0]),"Sitio de la empresa","Otro"];
+// LinkedIn tiene búsqueda propia; para los demás se busca en Google dentro del sitio.
+function buscarUrl(portal,texto){
+ const q=encodeURIComponent(texto.trim());
+ if(portal==="LinkedIn Jobs")return "https://www.linkedin.com/jobs/search/?keywords="+q;
+ const u=LISTA.find(x=>x[0]===portal)?.[1];
+ return "https://www.google.com/search?q="+(u?encodeURIComponent("site:"+new URL(u).hostname.replace(/^www\./,""))+"+":"")+q;
+}
+const opcionesPlataforma=()=>[h("option",{value:""},"Plataforma donde apliqué"),...PLATAFORMAS.map(x=>h("option",{value:x},x))];
+function actualizarBuscador(){$("bIr").href=buscarUrl($("bPortal").value,$("bTexto").value)}
+const cerrada=p=>["Rechazado","Descartado"].includes(fase(p));
 const pendiente=p=>!cerrada(p)&&p.seg&&p.seg<=hoy();
 function appCard(p){
- const s=h("select",{onchange:e=>{p.fase=e.target.value;save();render()}},FASES.map(x=>h("option",{value:x},x)));s.value=p.fase;s.setAttribute("aria-label","Estado de "+p.empresa);
- const d=h("input",{type:"date",value:p.seg,onchange:e=>{p.seg=e.target.value;save();render()}});
- return h("div",{className:"card"},h("h3",{},p.plaza+" · "+p.empresa),
+ const campo=(clave,etiqueta)=>{const i=h("input",{className:"titulo",value:p[clave]||"",onchange:()=>{const v=i.value.trim();if(!v){i.value=p[clave];return}p[clave]=v;save()}});i.setAttribute("aria-label",etiqueta);return h("label",{className:"mut"},etiqueta,i)};
+ const sel=h("select",{onchange:e=>{p.fase=e.target.value;save();render()}},FASES.map(x=>h("option",{value:x},x)));sel.value=fase(p);sel.setAttribute("aria-label","Estado de "+p.plaza);
+ const plat=h("select",{onchange:e=>{p.plataforma=e.target.value;save();render()}},opcionesPlataforma());plat.value=p.plataforma||"";plat.setAttribute("aria-label","Plataforma de "+p.plaza);
+ const d=h("input",{type:"date",value:p.seg||"",onchange:e=>{p.seg=e.target.value;save();render()}});
+ const desc=h("textarea",{value:p.desc||"",rows:7,oninput:()=>{p.desc=desc.value;save()}});desc.setAttribute("aria-label","Job description de "+p.plaza);
+ const copiar=h("button",{onclick:e=>navigator.clipboard.writeText(desc.value).then(()=>{e.target.textContent="Copiado";setTimeout(()=>e.target.textContent="Copiar job description",1500)}).catch(fail)},"Copiar job description");
+ return h("div",{className:"card"},campo("plaza","✏️ Plaza"),campo("empresa","✏️ Empresa"),
+  plat,
   h("span",{className:"mut"},"Apliqué el "+p.fecha+(p.cv?" con "+p.cv:"")),
-  pendiente(p)?h("strong",{},"⏰ Toca dar seguimiento"):null,s,h("label",{},"Seguimiento ",d),
+  pendiente(p)?h("strong",{},"⏰ Toca dar seguimiento"):null,sel,h("label",{className:"mut"},"Seguimiento ",d),
+  h("details",{},h("summary",{},"Job description"),desc,copiar),
   h("div",{className:"row"},/^https?:\/\//i.test(p.link)?h("a",{href:p.link,target:"_blank",rel:"noopener"},"Ver oferta ↗"):null,
+   h("a",{href:buscarUrl(p.plataforma,p.plaza+" "+p.empresa),target:"_blank",rel:"noopener"},"Buscar oferta ↗"),
    h("button",{className:"bad",onclick:()=>{if(!confirm("¿Borrar esta postulación?"))return;state.postulaciones=state.postulaciones.filter(x=>x!==p);save();render()}},"Borrar")));
 }
 function renderApps(){
  const l=state.postulaciones.slice().sort((a,b)=>pendiente(b)-pendiente(a)||b.fecha.localeCompare(a.fecha));
  $("resumen").textContent=l.length+" postulaciones · "+l.filter(p=>p.fecha===hoy()).length+" hoy · "+l.filter(pendiente).length+" seguimientos pendientes";
- $("postulaciones").replaceChildren(...l.map(appCard));
+ $("postulaciones").replaceChildren(...FASES.map(f=>{const c=l.filter(p=>fase(p)===f);
+  return h("section",{className:"columna"},h("h3",{},f+" ("+c.length+")"),c.length?c.map(appCard):h("span",{className:"mut"},"Sin roles aquí"))}));
  const v=$("pCv").value;
  $("pCv").replaceChildren(h("option",{value:""},"CV enviado (opcional)"),...files.filter(f=>f.tipo==="cv").map(f=>h("option",{value:f.name},f.name)));
  $("pCv").value=v;if($("pCv").selectedIndex<0)$("pCv").value="";
@@ -241,10 +272,13 @@ const toData=b=>new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.resu
 $("nombre").oninput=e=>{state.nombre=e.target.value;save();render()};
 $("nuevoRol").onsubmit=e=>{e.preventDefault();const n=$("rolNombre").value.trim();if(!n)return;state.roles.push({id:crypto.randomUUID(),nombre:n});$("rolNombre").value="";save();render()};
 $("rRol").onchange=$("rIdioma").onchange=renderAnswers;
+$("pPlat").replaceChildren(...opcionesPlataforma());
+$("bPortal").replaceChildren(...LISTA.map(x=>h("option",{value:x[0]},x[0])));$("bPortal").value="LinkedIn Jobs";
+$("bTexto").oninput=$("bPortal").onchange=actualizarBuscador;actualizarBuscador();
 $("pFecha").value=hoy();
 $("nueva").onsubmit=e=>{
  e.preventDefault();
- state.postulaciones.push({empresa:$("pEmpresa").value.trim(),plaza:$("pPlaza").value.trim(),link:$("pLink").value.trim(),fecha:$("pFecha").value,cv:$("pCv").value,seg:$("pSeg").value,fase:FASES[0]});
+ state.postulaciones.push({empresa:$("pEmpresa").value.trim(),plaza:$("pPlaza").value.trim(),link:$("pLink").value.trim(),fecha:$("pFecha").value,cv:$("pCv").value,seg:$("pSeg").value,fase:FASES[0],plataforma:$("pPlat").value,desc:$("pDesc").value});
  e.target.reset();$("pFecha").value=hoy();save();render();
 };
 $("excel").onclick=()=>{
@@ -253,7 +287,7 @@ $("excel").onclick=()=>{
  for(const[k,n]of[["es","Solo español"],["en","Requieren inglés"]])add(n,[["Portal","Link","Estado"],...PORTALES[k].map(([p,u])=>[p,u,state.estados[p]||ESTADOS[0]])]);
  add("Archivos",[["Candidato","Rol","Tipo","Archivo","Fecha"],...files.map(f=>[state.nombre,state.roles.find(r=>r.id===f.rol)?.nombre||"",TIPOS[f.tipo],f.name,f.fecha])]);
 
- add("Postulaciones",[["Empresa","Plaza","Enlace","Fecha","CV","Seguimiento","Estado"],...state.postulaciones.map(p=>[p.empresa,p.plaza,p.link,p.fecha,p.cv,p.seg,p.fase])]);
+ add("Postulaciones",[["Empresa","Plaza","Plataforma","Enlace","Fecha","CV","Seguimiento","Estado","Job description"],...state.postulaciones.map(p=>[p.empresa,p.plaza,p.plataforma||"",p.link,p.fecha,p.cv,p.seg,fase(p),(p.desc||"").slice(0,32000)])]);
  add("Respuestas",[["Rol","Idioma","Pregunta","Respuesta"],...Object.entries(state.respuestas).flatMap(([key,v])=>{const[id,idi]=key.split("|");return Object.entries(v).map(([k,t])=>[state.roles.find(r=>r.id===id)?.nombre||"",idi,PREGUNTAS[k],t])})]);
  XLSX.writeFile(wb,slug()+" - trabajo remoto.xlsx");
 };
